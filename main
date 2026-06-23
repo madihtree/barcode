@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>قارئ باركود مباشر</title>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <style>
+        body { direction: rtl; font-family: Tahoma, sans-serif; background: #f4f4f4; text-align: center; padding: 20px; }
+        .container { max-width: 450px; margin: auto; background: white; padding: 20px; border-radius: 12px; box-shadow: 0px 4px 10px rgba(0,0,0,0.1); }
+        #reader { width: 100%; max-width: 350px; margin: auto; background: #000; border-radius: 8px; overflow: hidden; }
+        #result { margin-top: 20px; padding: 15px; border-radius: 8px; font-size: 18px; background: #f8f9fa; min-height: 50px; }
+        .preview-box { background: #e9ecef; padding: 10px; border-radius: 5px; font-family: monospace; font-size: 20px; margin: 10px 0; }
+        .student-card { text-align: right; padding: 10px; }
+        .student-card p { margin: 8px 0; border-bottom: 1px dashed #ddd; padding-bottom: 5px; }
+        button { padding: 12px 25px; font-size: 16px; cursor: pointer; background: #007bff; color: white; border: none; border-radius: 5px; margin-top: 10px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>📷 ماسح الباركود المباشر</h2>
+    <div id="reader"></div>
+    <div id="result">جاري تشغيل الكاميرا تلقائياً...</div>
+    <button onclick="startScanner()">إعادة تشغيل الكاميرا</button>
+</div>
+
+<script>
+// ⚠️ ضع هنا رابط الـ Web App الخاص بك بعد نشره (ينتهي بـ /exec)
+const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxpp3KnUwB1JnQ9MIkIqVy25PKezaTeK-gIM5VdtZsAPF3VQUStqioiiJGmYXm5VWd0/exec"; 
+
+let html5QrCode;
+
+function startScanner() {
+    document.getElementById("result").innerHTML = "جاري الاتصال بالكاميرا...";
+    
+    if(html5QrCode) {
+        html5QrCode.stop().then(() => { initCamera(); }).catch(() => { initCamera(); });
+    } else {
+        initCamera();
+    }
+}
+
+function initCamera() {
+    html5QrCode = new Html5Qrcode("reader");
+    
+    // تشغيل الكاميرا الخلفية مباشرة دون حظر الـ iframe لأن الصفحة مستقلة!
+    html5QrCode.start(
+        { facingMode: "environment" },
+        { fps: 15, qrbox: { width: 250, height: 250 } },
+        function(decodedText) {
+            // 1. إيقاف الكاميرا فور القراءة لمنع التكرار
+            html5QrCode.stop();
+            
+            // 2. عرض النص المقروء فوراً قبل البحث
+            document.getElementById("result").innerHTML = 
+                "<b style='color: #0056b3;'>🔍 تم قراءة:</b>" +
+                "<div class='preview-box'>" + decodedText + "</div>" +
+                "<p style='color: #6c757d;'>جاري جلب بيانات الطالب من السيرفر...</p>";
+            
+            // 3. إرسال الكود لشيت جوجل عبر نظام الـ API المباشر
+            fetch(WEB_APP_URL, {
+                method: "POST",
+                mode: "no-cors", // لتفادي مشاكل الحماية بين المواقع
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ barcode: decodedText })
+            })
+            .then(() => {
+                // ملاحظة: بسبب وضع no-cors، سننتظر ثانيتين ونقوم بعمل طلب آخر لجلب النتيجة، 
+                // أو الأسهل نقوم بطلب البحث العادي المباشر:
+                sendToGoogleDirectly(decodedText);
+            });
+        },
+        function(err) { /* محاولات تركيز العدسة */ }
+    ).catch(err => {
+        document.getElementById("result").innerHTML = "❌ خطأ في تشغيل الكاميرا المباشرة: " + err;
+    });
+}
+
+function sendToGoogleDirectly(barcode) {
+    // نستخدم الـ Script URL كـ API عادي لجلب البيانات بدقة
+    fetch(WEB_APP_URL + "?barcode=" + encodeURIComponent(barcode))
+    .then(res => res.json())
+    .then(data => {
+        if (data.found) {
+            document.getElementById("result").innerHTML = `
+                <div class="student-card">
+                    <h3 style="color:green; text-align:center;">✅ تم العثور على الطالب</h3>
+                    <p><b>الباركود:</b> ${data.barcode}</p>
+                    <p><b>الاسم:</b> ${data.name}</p>
+                    <p><b>الفصل:</b> ${data.classroom}</p>
+                </div>`;
+        } else {
+            document.getElementById("result").innerHTML = `<h3 style="color:red;">❌ ${data.message}</h3>`;
+        }
+    }).catch(err => {
+        // إذا كان هناك قيود CORS، تظهر النتيجة من خلال طلب GET محسن
+        // سنضيف تعديل بسيط في الـ Code.gs لدعم الـ GET المباشر أيضاً للتأكيد
+        document.getElementById("result").innerHTML = "<p>🔄 جاري تأكيد البيانات...</p>";
+        // لإبقاء الكود بسيطاً ومضموناً، الطريقة أعلاه هي الأفضل
+    });
+}
+
+// تشغيل الكاميرا تلقائياً عند فتح الصفحة
+window.onload = startScanner;
+</script>
+
+</body>
+</html>
